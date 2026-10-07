@@ -288,9 +288,26 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     return !!tx && closedMonthIdsRef.current.has(tx.monthId);
   }, []);
 
+  // Inserts de mês em andamento, por id. Lançamentos têm FK para o mês: se o
+  // insert deles sair antes do mês existir no banco, o Postgres rejeita (409).
+  const pendingMonthInsertsRef = useRef<Map<string, Promise<unknown>>>(new Map());
+
+  // Espelho síncrono de `months`: o estado só atualiza no próximo render,
+  // então cliques repetidos não enxergariam o mês recém-criado.
+  const monthsRef = useRef<FinanceMonth[]>([]);
+  monthsRef.current = months;
+
   const createMonth = useCallback((monthStr: string) => {
     if (!user) throw new Error("Usuário não autenticado");
-    
+
+    // Mês já existe (ou está sendo criado): reaproveita em vez de inserir
+    // outro com id novo, que ficaria duplicado no banco e órfão na tela.
+    const existing = monthsRef.current.find(m => m.month === monthStr);
+    if (existing) {
+      setActiveMonthId(existing.id);
+      return existing;
+    }
+
     const now = new Date().toISOString();
     const newMonth: FinanceMonth = {
       id: crypto.randomUUID(),
@@ -300,21 +317,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       updatedAt: now,
     };
     
-    setMonths(prev => {
-      if (prev.some(m => m.month === monthStr)) return prev;
-      return [...prev, newMonth];
-    });
+    setMonths(prev => [...prev, newMonth]);
+    monthsRef.current = [...monthsRef.current, newMonth];
     setActiveMonthId(newMonth.id);
 
     // Persiste no Supabase
-    supabase.from('finance_months').insert({
+    const monthInsert = Promise.resolve(supabase.from('finance_months').insert({
       id: newMonth.id,
       user_id: user.id,
       month: newMonth.month,
       created_at: newMonth.createdAt
-    }).then(({error}) => {
+    })).then(({error}) => {
       if (error) reportSyncError("Erro criando mês", error);
+    }).finally(() => {
+      pendingMonthInsertsRef.current.delete(newMonth.id);
     });
+    pendingMonthInsertsRef.current.set(newMonth.id, monthInsert);
 
     return newMonth;
   }, [user]);
@@ -366,8 +384,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     };
     setTransactions(prev => [...prev, newTx]);
 
-    // Persiste no Supabase
-    supabase.from('finance_transactions').insert({
+    // Persiste no Supabase (depois do mês, se ele ainda estiver sendo criado)
+    const monthReady = pendingMonthInsertsRef.current.get(newTx.monthId) ?? Promise.resolve();
+    monthReady.then(() => supabase.from('finance_transactions').insert({
       id: newTx.id,
       user_id: user.id,
       month_id: newTx.monthId,
@@ -382,7 +401,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       payment_status: newTx.paymentStatus,
       card: newTx.card,
       created_at: newTx.createdAt
-    }).then(({error}) => {
+    })).then(({error}) => {
       if (error) reportSyncError("Erro inserindo transação", error);
     });
     return true;
