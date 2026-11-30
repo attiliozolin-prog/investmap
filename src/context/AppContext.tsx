@@ -12,6 +12,7 @@ import React, {
 import { Strategy, Asset, StrategyCategory, Transaction, PortfolioSnapshot, SellTaxRecord, FinancialGoal } from '@/types';
 import { generateId } from '@/lib/calculations';
 import { supabase } from '@/lib/supabase';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { reportSyncError, reportStaleQuotes, mergeStaleTickers } from '@/lib/syncStatus';
 import { isB3Open, lastClosedSessionKey } from '@/lib/marketHours';
 import { isCryptoTicker } from '@/lib/cryptoMap';
@@ -337,24 +338,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .eq('user_id', userId);
 
       // Busca transações
-      const { data: txRows } = await supabase
+      const { data: txRows } = await fetchAllRows((from, to) => supabase
         .from('transactions')
         .select('*')
         .eq('user_id', userId)
-        .order('date', { ascending: false });
+        .order('date', { ascending: false })
+        .order('id')
+        .range(from, to));
 
       // Busca snapshots
-      const { data: snapRows } = await supabase
+      const { data: snapRows } = await fetchAllRows((from, to) => supabase
         .from('portfolio_snapshots')
         .select('*')
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .order('date')
+        .order('id')
+        .range(from, to));
 
       // Busca registros de IR em vendas
-      const { data: taxRows } = await supabase
+      const { data: taxRows } = await fetchAllRows((from, to) => supabase
         .from('sell_tax_records')
         .select('*')
         .eq('user_id', userId)
-        .order('sell_date', { ascending: false });
+        .order('sell_date', { ascending: false })
+        .order('id')
+        .range(from, to));
 
       // Pagamentos de DARF — tabela nova: se a migração ainda não rodou,
       // degrada para o modelo antigo (pagamento marcado em cada venda).

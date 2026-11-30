@@ -5,6 +5,7 @@ import { FinanceMonth, FinanceTransaction, FinanceCpfCnpj, FinancePaymentStatus,
 import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { reportSyncError } from '@/lib/syncStatus';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 
 interface FinanceContextType {
   months: FinanceMonth[];
@@ -112,7 +113,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const { data: dbMonths, error: errMonths } = await supabase.from('finance_months').select('*').eq('user_id', user.id);
         if (errMonths) throw errMonths;
 
-        const { data: dbTxs, error: errTxs } = await supabase.from('finance_transactions').select('*').eq('user_id', user.id);
+        const { data: dbTxs, error: errTxs } = await fetchAllRows((from, to) =>
+          supabase.from('finance_transactions').select('*').eq('user_id', user.id)
+            .order('created_at').order('id').range(from, to));
         if (errTxs) throw errTxs;
 
         const { data: dbCats, error: errCats } = await supabase.from('finance_categories').select('*').eq('user_id', user.id);
