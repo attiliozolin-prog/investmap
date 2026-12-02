@@ -12,6 +12,7 @@ import styles from './Finances.module.css';
 import { useToast } from '@/components/Toast';
 import { iconForCategory, isCardCategory } from '@/lib/financeCategories';
 import FinanceImportModal from '@/components/FinanceImportModal';
+import { daysUntilDue, overdueLabel } from '@/lib/billDue';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const fmt = (v: number) =>
@@ -154,6 +155,12 @@ export default function Finances() {
     [monthTxs]
   );
   const totalPendente = sumBy(pendentes, () => true);
+  // Dias até o vencimento (due_day no mês ativo): negativo = atrasada.
+  const dueIn = useCallback(
+    (t: FinanceTransaction) => (activeMonth ? daysUntilDue(t, activeMonth.month) : null),
+    [activeMonth]
+  );
+  const atrasadas = pendentes.filter(t => (dueIn(t) ?? 0) < 0);
   const recResolvidos = monthTxs.filter(t => t.section === 'boleto' && !needsAction(t.paymentStatus)).length;
   const recTotal = monthTxs.filter(t => t.section === 'boleto').length;
 
@@ -494,19 +501,26 @@ export default function Finances() {
           {/* ── Faixa acionável ── */}
           {pendentes.length > 0 && (
             <section className={styles.dueStrip} aria-label="Contas a pagar">
-              <CalendarClock size={18} color="#F59E0B" style={{ flexShrink: 0 }}/>
+              <CalendarClock size={18} color={atrasadas.length > 0 ? '#F87171' : '#F59E0B'} style={{ flexShrink: 0 }}/>
               <div className={styles.dueHead}>
                 <span className={styles.dueTitle}>{pendentes.length} conta{pendentes.length !== 1 ? 's' : ''} a pagar · {fmt(totalPendente)}</span>
+                {atrasadas.length > 0 && (
+                  <span className={styles.dueLate}>{atrasadas.length} atrasada{atrasadas.length !== 1 ? 's' : ''} · {fmt(sumBy(atrasadas, () => true))}</span>
+                )}
                 <span className={styles.dueSum}>{recResolvidos} de {recTotal} recorrentes já resolvidos</span>
               </div>
               <div className={styles.dueChips}>
-                {[...pendentes].sort((a, b) => (a.dueDay ?? 0) - (b.dueDay ?? 0)).map(t => (
-                  <button key={t.id} className={styles.dueChip} title={`Ver ${t.description}`} onClick={() => setEditTx(t)}>
+                {[...pendentes].sort((a, b) => (a.dueDay ?? 0) - (b.dueDay ?? 0)).map(t => {
+                  const late = (dueIn(t) ?? 0) < 0;
+                  return (
+                  <button key={t.id} className={`${styles.dueChip} ${late ? styles.dueChipLate : ''}`}
+                    title={late ? `${overdueLabel(dueIn(t)!)} · ver ${t.description}` : `Ver ${t.description}`} onClick={() => setEditTx(t)}>
                     <span className={styles.dueChipDay}>{t.dueDay ? `Dia ${t.dueDay}` : '—'}</span>
                     {t.description}{t.paymentStatus === 'previsto' && ' ≈'}
                     <span className={styles.dueChipVal}>{fmt(t.value)}</span>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -571,7 +585,7 @@ export default function Finances() {
 
               {aPagar.length > 0 && <div className={styles.groupLabel}>A pagar ({aPagar.length})</div>}
               {aPagar.map(t => (
-                <Row key={t.id} tx={t} highlighted={highlightTxId === t.id} changed={!!pinnedGroup[t.id]}
+                <Row key={t.id} tx={t} dueIn={dueIn(t)} highlighted={highlightTxId === t.id} changed={!!pinnedGroup[t.id]}
                   subsCount={subscriptions.length} menuOpen={statusMenuFor === t.id} locked={monthLocked}
                   onToggleMenu={() => setStatusMenuFor(prev => prev === t.id ? null : t.id)}
                   onPickStatus={(status) => setStatusTo(t, status)}
@@ -586,7 +600,7 @@ export default function Finances() {
 
               {demais.length > 0 && aPagar.length > 0 && <div className={styles.groupLabel}>Resolvidos e demais ({demais.length})</div>}
               {demais.map(t => (
-                <Row key={t.id} tx={t} highlighted={highlightTxId === t.id} changed={!!pinnedGroup[t.id]}
+                <Row key={t.id} tx={t} dueIn={dueIn(t)} highlighted={highlightTxId === t.id} changed={!!pinnedGroup[t.id]}
                   subsCount={subscriptions.length} menuOpen={statusMenuFor === t.id} locked={monthLocked}
                   onToggleMenu={() => setStatusMenuFor(prev => prev === t.id ? null : t.id)}
                   onPickStatus={(status) => setStatusTo(t, status)}
@@ -717,8 +731,10 @@ export default function Finances() {
 }
 
 // ─── Linha da lista ──────────────────────────────────────────────────────────
-function Row({ tx, highlighted, changed, subsCount, menuOpen, locked, onToggleMenu, onPickStatus, onEdit, onDelete, onShowSubs }: {
+function Row({ tx, dueIn, highlighted, changed, subsCount, menuOpen, locked, onToggleMenu, onPickStatus, onEdit, onDelete, onShowSubs }: {
   tx: FinanceTransaction;
+  /** Dias até o vencimento; negativo = atrasada. null quando não se aplica. */
+  dueIn: number | null;
   highlighted: boolean;
   changed: boolean;
   subsCount: number;
@@ -743,6 +759,12 @@ function Row({ tx, highlighted, changed, subsCount, menuOpen, locked, onToggleMe
         <div className={styles.rowMeta}>
           <span>{tx.category || 'Sem categoria'}</span>
           {tx.dueDay && <><span className={styles.metaDot}>·</span><span>Dia {tx.dueDay}</span></>}
+          {dueIn !== null && dueIn < 0 && (
+            <><span className={styles.metaDot}>·</span><span className={styles.lateTag}>{overdueLabel(dueIn)}</span></>
+          )}
+          {dueIn === 0 && (
+            <><span className={styles.metaDot}>·</span><span className={styles.todayTag}>Vence hoje</span></>
+          )}
           {isCard && subsCount > 0 && (
             <>
               <span className={styles.metaDot}>·</span>

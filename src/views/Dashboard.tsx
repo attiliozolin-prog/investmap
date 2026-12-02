@@ -6,6 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useFinance } from '@/context/FinanceContext';
 import { useTaxApuration } from '@/context/useTaxApuration';
 import { calculatePortfolio, formatCurrency, CHART_COLORS, idealContributionPlan, deviationBand } from '@/lib/calculations';
+import { daysUntilDue } from '@/lib/billDue';
+import type { FinanceTransaction } from '@/types';
 import GoalWidget from '@/components/GoalWidget';
 import AiAnalysisCard from '@/components/AiAnalysisCard';
 import FirstUseTip from '@/components/FirstUseTip';
@@ -25,8 +27,8 @@ import {
  *    (hover com crosshair, períodos 3M/6M/1A/Tudo) e, ao lado, os 3 números
  *    de contexto: sobra do mês, sobrevivência e meta (abre o GoalWidget
  *    real num modal).
- * 2. O QUE PRECISA DE MIM — Central de Ações: inbox priorizada (DARF
- *    atrasado > pendente > boletos vencendo > rebalanceamento > fatura
+ * 2. O QUE PRECISA DE MIM — Central de Ações: inbox priorizada (conta
+ *    atrasada > DARF atrasado > pendente > boletos vencendo > rebalanceamento > fatura
  *    prevista a confirmar), com "tudo em dia" quando vazia.
  * 3. COMO ESTÃO OS PILARES — Carteira / Finanças / Impostos / Estratégia,
  *    cada um com 2-3 números reais e link direto.
@@ -183,26 +185,24 @@ export default function Dashboard({ onNavigate }: { onNavigate: (tab: string) =>
     return sliced.length >= 2 ? sliced : fullSeries;
   }, [fullSeries, range]);
 
-  // Boletos próximos (≤7 dias)
-  const upcomingBoletos = useMemo(() => {
-    const today = new Date();
-    const todayDay = today.getDate();
-    const todayMonth = today.getMonth();
-    const todayYear = today.getFullYear();
+  // Contas recorrentes do mês ativo pelo dia de vencimento (due_day), nunca
+  // pelo campo `date`. Atrasada = não paga com vencimento já passado.
+  // Previsto também conta: valor estimado ainda é conta a pagar.
+  const { overdueBoletos, upcomingBoletos } = useMemo(() => {
     const activeMonth = months.find(m => m.id === activeMonthId);
-    if (!activeMonth) return [];
-    const [mYear, mMonth] = activeMonth.month.split('-').map(Number);
-    const isCurrentMonth = mYear === todayYear && (mMonth - 1) === todayMonth;
-    const monthTxs = transactions.filter(t => t.monthId === activeMonthId && t.section === 'boleto');
-    const unpaid = monthTxs.filter(t => (t.paymentStatus === 'pending' || t.paymentStatus === 'scheduled') && t.dueDay != null);
-    return unpaid.filter(t => {
-      const dueDay = t.dueDay!;
-      if (isCurrentMonth) return dueDay >= todayDay && dueDay <= todayDay + 7;
-      const dueDate = new Date(mYear, mMonth - 1, dueDay);
-      const diffDays = Math.ceil((dueDate.getTime() - today.getTime()) / 86400000);
-      return diffDays >= 0 && diffDays <= 7;
-    }).sort((a, b) => (a.dueDay ?? 0) - (b.dueDay ?? 0));
+    if (!activeMonth) return { overdueBoletos: [], upcomingBoletos: [] };
+    const today = new Date();
+    const withDays = transactions
+      .filter(t => t.monthId === activeMonthId)
+      .map(t => ({ t, days: daysUntilDue(t, activeMonth.month, today) }))
+      .filter((x): x is { t: FinanceTransaction; days: number } => x.days !== null)
+      .sort((a, b) => a.days - b.days);
+    return {
+      overdueBoletos: withDays.filter(x => x.days < 0).map(x => x.t),
+      upcomingBoletos: withDays.filter(x => x.days >= 0 && x.days <= 7).map(x => x.t),
+    };
   }, [transactions, activeMonthId, months]);
+  const overdueBoletosTotal = overdueBoletos.reduce((s, t) => s + t.value, 0);
   const upcomingTotal = upcomingBoletos.reduce((s, t) => s + t.value, 0);
 
   // Faturas "previstas" (valor estimado) do mês ativo, aguardando confirmação
@@ -358,6 +358,15 @@ export default function Dashboard({ onNavigate }: { onNavigate: (tab: string) =>
   interface ActionItem { key: string; icon: React.ReactNode; cls: string; title: React.ReactNode; sub: string; go: string; dest: string; }
   const actions: ActionItem[] = [];
 
+  if (overdueBoletos.length > 0) {
+    const n = overdueBoletos.length;
+    actions.push({
+      key: 'boletos-overdue', icon: <AlertTriangle size={16} />, cls: styles.aiUrgent,
+      title: <>{n} conta{n > 1 ? 's' : ''} atrasada{n > 1 ? 's' : ''} · <strong>{formatCurrency(overdueBoletosTotal)}</strong></>,
+      sub: overdueBoletos.slice(0, 2).map(t => `${t.description} (dia ${t.dueDay})`).join(', ') + (n > 2 ? '…' : '') + ' — pague ou marque como paga',
+      go: 'Ver contas', dest: 'finances',
+    });
+  }
   if (overdueDarfs.length > 0) {
     const total = overdueDarfs.reduce((s, d) => s + d.open, 0);
     actions.push({
@@ -615,7 +624,9 @@ export default function Dashboard({ onNavigate }: { onNavigate: (tab: string) =>
             {monthSummary.balance >= 0 ? '+' : ''}{formatCurrency(monthSummary.balance)}
           </span>
           <span className={styles.pillarSub}>Entradas <strong>{formatCurrency(monthSummary.income)}</strong> · Saídas <strong>{formatCurrency(monthSummary.expense)}</strong></span>
-          {upcomingBoletos.length > 0 ? (
+          {overdueBoletos.length > 0 ? (
+            <span className={`${styles.pillBadge} ${styles.pbBad}`}>{overdueBoletos.length} atrasada{overdueBoletos.length > 1 ? 's' : ''} · {formatCurrency(overdueBoletosTotal)}</span>
+          ) : upcomingBoletos.length > 0 ? (
             <span className={`${styles.pillBadge} ${styles.pbWarn}`}>{upcomingBoletos.length} conta{upcomingBoletos.length > 1 ? 's' : ''} a pagar · {formatCurrency(upcomingTotal)}</span>
           ) : (
             <span className={`${styles.pillBadge} ${styles.pbGood}`}>✓ sem contas vencendo</span>
