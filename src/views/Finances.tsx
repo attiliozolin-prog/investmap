@@ -13,7 +13,7 @@ import { useToast } from '@/components/Toast';
 import { iconForCategory, isCardCategory } from '@/lib/financeCategories';
 import FinanceImportModal from '@/components/FinanceImportModal';
 import { isRecurringSection } from '@/lib/recurring';
-import { daysUntilDue, isUnpaid, overdueLabel } from '@/lib/billDue';
+import { billDate, daysUntilDue, isUnpaid, overdueLabel } from '@/lib/billDue';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const fmt = (v: number) =>
@@ -127,6 +127,11 @@ export default function Finances() {
   const realSortedMonths = useMemo(() => [...months].sort((a, b) => a.month.localeCompare(b.month)), [months]);
   const monthsDesc = useMemo(() => [...months].sort((a, b) => b.month.localeCompare(a.month)), [months]);
   const activeMonth = useMemo(() => months.find(m => m.id === activeMonthId), [months, activeMonthId]);
+  /** Mês (YYYY-MM) de um monthId. */
+  const monthOf = useCallback((id: string) => months.find(m => m.id === id)?.month, [months]);
+  /** Conta recorrente não paga grava o vencimento do mês em `date` (ver billDate). */
+  const comDataCerta = <T extends Pick<FinanceTransaction, 'section' | 'dueDay' | 'paymentStatus' | 'date' | 'monthId'>>(d: T, monthStr = monthOf(d.monthId)): T =>
+    monthStr ? { ...d, date: billDate(d, monthStr) } : d;
   // Mês fechado é imutável: nada de adicionar, editar, excluir ou trocar status.
   const monthLocked = activeMonth?.status === 'closed';
   const currentIndex = useMemo(() => realSortedMonths.findIndex(m => m.id === activeMonthId), [realSortedMonths, activeMonthId]);
@@ -247,6 +252,8 @@ export default function Finances() {
       // Ao confirmar o pagamento, registra a data em que foi efetuado de fato
       // (a data anterior era só herdada do mês passado, não o pagamento real).
       ...(novo === 'paid' && tx.paymentStatus !== 'paid' ? { date: todayIso() } : {}),
+      // Ao desfazer o pagamento, a data volta a ser o vencimento do mês.
+      ...(novo !== 'paid' && tx.paymentStatus === 'paid' ? { date: comDataCerta({ ...tx, paymentStatus: novo }).date } : {}),
     });
   };
 
@@ -261,12 +268,12 @@ export default function Finances() {
       const toCopy = transactions.filter(t => selectedTxIds.includes(t.id));
       toCopy.forEach(t => {
         const { id, createdAt, monthId, ...rest } = t;
-        addTransaction({
+        addTransaction(comDataCerta({
           ...rest,
           monthId: newMonth.id,
           date: shiftDateToMonth(t.date, monthStr),
           paymentStatus: t.section === 'boleto' ? 'pending' : t.paymentStatus,
-        });
+        }, monthStr));
       });
       toast(`Mês criado com ${selectedTxIds.length} lançamento(s) importado(s)`);
     } else {
@@ -292,24 +299,24 @@ export default function Finances() {
       const baseDate = shiftDateToMonth(t.date, futureMonthKey);
 
       if (t.paymentStatus === 'auto_debit') {
-        addTransaction({ ...rest, monthId: newMonth.id, date: baseDate });
+        addTransaction(comDataCerta({ ...rest, monthId: newMonth.id, date: baseDate }, futureMonthKey));
         return;
       }
       if (t.section === 'boleto' && isCardCategory(t.category)) {
         const avg = avgForCategoryAcrossMonths(t.category!, transactions, monthsDesc, latestRealMonth.id);
-        addTransaction({
+        addTransaction(comDataCerta({
           ...rest, monthId: newMonth.id, date: baseDate,
           value: avg != null ? Math.round(avg * 100) / 100 : t.value,
           paymentStatus: 'previsto',
           notes: 'Valor estimado pela média dos últimos meses — confirme quando a fatura fechar.',
-        });
+        }, futureMonthKey));
         return;
       }
-      addTransaction({
+      addTransaction(comDataCerta({
         ...rest, monthId: newMonth.id, date: baseDate,
         paymentStatus: t.section === 'income' ? undefined : 'pending',
         notes: undefined,
-      });
+      }, futureMonthKey));
     });
     toast(`${fmtMonth(futureMonthKey)} criado com ${recorrentesDoUltimoMes.length} lançamento(s) recorrente(s)`);
     setFutureMonthKey(null);
@@ -714,14 +721,14 @@ export default function Finances() {
       )}
       {addSection && activeMonthId && (
         <TxModal section={addSection} monthId={activeMonthId} onClose={() => setAddSection(null)}
-          onSave={(data) => { addTransaction(data); toast('Lançamento adicionado com sucesso'); setAddSection(null); }}/>
+          onSave={(data) => { addTransaction(comDataCerta(data)); toast('Lançamento adicionado com sucesso'); setAddSection(null); }}/>
       )}
       {editTx && (
         <TxModal section={editTx.section} monthId={editTx.monthId} existing={editTx}
           readOnly={isMonthClosed(editTx.monthId)}
           onClose={() => setEditTx(null)}
           onSave={(data) => {
-            if (!updateTransaction(editTx.id, data as Partial<FinanceTransaction>)) {
+            if (!updateTransaction(editTx.id, comDataCerta(data) as Partial<FinanceTransaction>)) {
               toast('Mês fechado — reabra o mês para editar');
               setEditTx(null);
               return;
@@ -1256,6 +1263,7 @@ function TxModal({ section, monthId, existing, readOnly = false, onClose, onSave
 
   const isExpense = effSection !== 'income';
   const isEdit = !!existing;
+  const dataPeloVencimento = effSection === 'boleto' && !!dueDay && payStatus !== 'paid';
 
   // Ao marcar como "Pago", assume que a data é a do pagamento efetuado agora
   // (a data do lançamento normalmente é herdada do mês anterior, não reflete quando foi pago de fato).
@@ -1302,10 +1310,14 @@ function TxModal({ section, monthId, existing, readOnly = false, onClose, onSave
               <label>Valor (R$)</label>
               <input required type="number" step="0.01" min="0.01" className={styles.input} value={value} placeholder="0,00" onChange={e => setValue(e.target.value)}/>
             </div>
-            <div className={styles.formGroup}>
-              <label>Data</label>
-              <input required type="date" className={styles.input} value={date} onChange={e => setDate(e.target.value)}/>
-            </div>
+            {/* Conta recorrente ainda não paga usa o vencimento como data, então
+                o campo só aparece quando há uma data de verdade a informar. */}
+            {!dataPeloVencimento && (
+              <div className={styles.formGroup}>
+                <label>{effSection === 'boleto' && payStatus === 'paid' ? 'Data do pagamento' : 'Data'}</label>
+                <input required type="date" className={styles.input} value={date} onChange={e => setDate(e.target.value)}/>
+              </div>
+            )}
           </div>
           {isExpense && (
             <div className={styles.formGroup}>
