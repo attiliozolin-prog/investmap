@@ -8,7 +8,7 @@ const strat = (id: string, catIds: string[]): Strategy => ({
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 });
 const asset = (strategyId: string, categoryId: string): Asset =>
-  ({ id: 'a1', strategyId, categoryId, ticker: 'IVVB11', info: '', investedValue: 1, currentValue: 1 });
+  ({ id: 'a1', strategyId, categoryId, ticker: 'IVVB11', info: '', investedValue: 1, currentValue: 1, updatedAt: '2026-01-01T00:00:00.000Z' });
 
 describe('ownStrategyIds', () => {
   it('troca o id da estratégia de exemplo e das categorias dela', () => {
