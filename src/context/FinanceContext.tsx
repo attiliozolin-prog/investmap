@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { reportSyncError } from '@/lib/syncStatus';
 import { fetchAllRows } from '@/lib/fetchAllRows';
+import { notesToDB, notesPatchToDB } from '@/lib/financeNotes';
 
 interface FinanceContextType {
   months: FinanceMonth[];
@@ -65,6 +66,7 @@ const mapTxFromDB = (t: any): FinanceTransaction => ({
   cpfCnpj: t.cpf_cnpj as FinanceCpfCnpj,
   paymentStatus: t.payment_status as FinancePaymentStatus,
   card: t.card,
+  notes: t.notes ?? undefined,
   createdAt: t.created_at,
 });
 
@@ -223,6 +225,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
                      cpf_cnpj: t.cpfCnpj,
                      payment_status: t.paymentStatus,
                      card: t.card,
+                     notes: notesToDB(t.notes),
                      created_at: t.createdAt,
                    })));
                 }
@@ -403,6 +406,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       cpf_cnpj: newTx.cpfCnpj,
       payment_status: newTx.paymentStatus,
       card: newTx.card,
+      notes: notesToDB(newTx.notes),
       created_at: newTx.createdAt
     })).then(({error}) => {
       if (error) reportSyncError("Erro inserindo transação", error);
@@ -428,6 +432,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (data.cpfCnpj !== undefined) updatePayload.cpf_cnpj = data.cpfCnpj;
     if (data.paymentStatus !== undefined) updatePayload.payment_status = data.paymentStatus;
     if (data.card !== undefined) updatePayload.card = data.card;
+    Object.assign(updatePayload, notesPatchToDB(data));
 
     if (Object.keys(updatePayload).length > 0) {
       supabase.from('finance_transactions').update(updatePayload).eq('id', id).then(({error}) => {
