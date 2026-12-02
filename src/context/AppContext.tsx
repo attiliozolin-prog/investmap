@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import { Strategy, Asset, StrategyCategory, Transaction, PortfolioSnapshot, SellTaxRecord, FinancialGoal } from '@/types';
 import { generateId } from '@/lib/calculations';
+import { DEFAULT_STRATEGY_ID, ownStrategyIds } from '@/lib/strategyIds';
 import { supabase } from '@/lib/supabase';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { reportSyncError, reportStaleQuotes, mergeStaleTickers } from '@/lib/syncStatus';
@@ -24,7 +25,6 @@ import type { DarfPayment, DarfCode } from '@/lib/taxApuration';
 // Default Strategy (onboarding)
 // ============================================
 
-const DEFAULT_STRATEGY_ID = 'default-strategy';
 const STATIC_DATE = '2026-01-01T00:00:00.000Z';
 
 function makeDefaultStrategy(): Strategy {
@@ -457,7 +457,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         if (hasRealData) {
           // Migra dados de visitante para o banco
-          await migrateLocalDataToDB(userId, guestStrategies, guestAssets);
+          const migrated = await migrateLocalDataToDB(userId, guestStrategies, guestAssets);
+          // A tela passa a usar os mesmos ids que foram gravados no banco.
+          setStrategies(migrated.strategies);
+          setAssets(migrated.assets);
+          setActiveStrategyId(prev => migrated.idMap[prev] ?? prev);
           // Limpa os dados de visitante após migrar para evitar duplicidade em outras contas
           clearStorage();
         }
@@ -473,7 +477,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // ============================================
   // Migração: localStorage → Supabase (primeira vez)
   // ============================================
-  async function migrateLocalDataToDB(userId: string, localStrategies: Strategy[], localAssets: Asset[]) {
+  async function migrateLocalDataToDB(userId: string, guestStrategies: Strategy[], guestAssets: Asset[]) {
+    // A estratégia de exemplo ganha um id só dela antes de ir para o banco.
+    const migrated = ownStrategyIds(guestStrategies, guestAssets);
+    const { strategies: localStrategies, assets: localAssets } = migrated;
     for (const s of localStrategies) {
       await supabase.from('strategies').upsert({
         id: s.id,
@@ -512,6 +519,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updated_at: a.updatedAt,
       });
     }
+    return migrated;
   }
 
   // ============================================
@@ -541,19 +549,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Onboarding
   // ============================================
   const completeOnboarding = useCallback(async (categories: Omit<StrategyCategory, 'id' | 'strategyId'>[]) => {
+    // A estratégia de exemplo ganha um id só dela ao concluir o onboarding,
+    // para que contas diferentes não disputem o mesmo id no banco.
+    const sid = activeStrategyId === DEFAULT_STRATEGY_ID ? generateId() : activeStrategyId;
     const newCats: StrategyCategory[] = categories.map((c, i) => ({
       ...c,
       id: generateId(),
-      strategyId: activeStrategyId,
+      strategyId: sid,
     }));
 
     setStrategies((prev) =>
       prev.map((s) =>
         s.id === activeStrategyId
-          ? { ...s, categories: newCats, updatedAt: new Date().toISOString() }
+          ? { ...s, id: sid, categories: newCats, updatedAt: new Date().toISOString() }
           : s
       )
     );
+    if (sid !== activeStrategyId) {
+      setAssets(prev => prev.map(a => a.strategyId === activeStrategyId ? { ...a, strategyId: sid } : a));
+      setActiveStrategyId(sid);
+    }
     setHasCompletedOnboarding(true);
 
     // Persiste no banco se autenticado
@@ -561,7 +576,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const strat = strategies.find(s => s.id === activeStrategyId);
       if (strat) {
         await supabase.from('strategies').upsert({
-          id: strat.id,
+          id: sid,
           user_id: user.id,
           name: strat.name,
           description: strat.description ?? '',
@@ -574,7 +589,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const c = newCats[i];
         await supabase.from('strategy_categories').upsert({
           id: c.id,
-          strategy_id: activeStrategyId,
+          strategy_id: sid,
           user_id: user.id,
           class_name: c.className,
           subclass_name: c.subclassName,
