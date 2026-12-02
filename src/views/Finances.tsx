@@ -12,6 +12,7 @@ import styles from './Finances.module.css';
 import { useToast } from '@/components/Toast';
 import { iconForCategory, isCardCategory } from '@/lib/financeCategories';
 import FinanceImportModal from '@/components/FinanceImportModal';
+import { isRecurringSection } from '@/lib/recurring';
 import { daysUntilDue, isUnpaid, overdueLabel } from '@/lib/billDue';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -276,9 +277,10 @@ export default function Finances() {
   };
 
   // ── Materialização do mês seguinte (navegação por seta) ──
-  // Itens de cartão são históricos (compras da fatura passada): não repetem
+  // Só contas recorrentes e receitas repetem (ver isRecurringSection): itens de
+  // cartão são históricos e as linhas legadas de assinatura não voltam mais.
   const recorrentesDoUltimoMes = useMemo(
-    () => latestRealMonth ? transactions.filter(t => t.monthId === latestRealMonth.id && t.section !== 'extra' && t.section !== 'cartao') : [],
+    () => latestRealMonth ? transactions.filter(t => t.monthId === latestRealMonth.id && isRecurringSection(t.section)) : [],
     [transactions, latestRealMonth]
   );
 
