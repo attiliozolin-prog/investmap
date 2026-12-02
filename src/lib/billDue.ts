@@ -9,9 +9,12 @@ import type { FinancePaymentStatus, FinanceTransaction } from '@/types';
  * mês anterior quando o mês foi criado.
  */
 
-/** Status de quem ainda precisa ser pago. */
+/**
+ * Status de quem ainda precisa ser pago. "Atrasado" (escolhido à mão no
+ * formulário) também é conta em aberto: só Pago e Débito automático saem.
+ */
 export const isUnpaid = (st?: FinancePaymentStatus): boolean =>
-  st === 'pending' || st === 'scheduled' || st === 'previsto';
+  st === 'pending' || st === 'scheduled' || st === 'previsto' || st === 'overdue';
 
 /**
  * Data de vencimento (meia-noite, fuso local) de uma conta com `dueDay` no

@@ -12,7 +12,7 @@ import styles from './Finances.module.css';
 import { useToast } from '@/components/Toast';
 import { iconForCategory, isCardCategory } from '@/lib/financeCategories';
 import FinanceImportModal from '@/components/FinanceImportModal';
-import { daysUntilDue, overdueLabel } from '@/lib/billDue';
+import { daysUntilDue, isUnpaid, overdueLabel } from '@/lib/billDue';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const fmt = (v: number) =>
@@ -67,7 +67,9 @@ const ADD_LABELS: Record<FinanceSection, string> = {
   boleto: 'Novo recorrente', extra: 'Novo extra', cartao: 'Nova compra',
   income: 'Nova receita', assinatura: 'Novo lançamento',
 };
-const needsAction = (st?: FinancePaymentStatus) => st === 'pending' || st === 'scheduled' || st === 'previsto';
+// Conta em aberto (Pendente, Previsto, Agendado ou Atrasado). Mesma regra do
+// Dashboard, em lib/billDue.
+const needsAction = isUnpaid;
 
 /** Média dos totais da categoria nos últimos meses (até `maxMonths`), a partir do mês de origem, inclusive. */
 function avgForCategoryAcrossMonths(

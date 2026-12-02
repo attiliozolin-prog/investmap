@@ -44,6 +44,13 @@ describe('daysUntilDue', () => {
     expect(daysUntilDue(conta(1, 'pending', 'extra'), '2026-12', day(2026, 12, 2))).toBeNull();
   });
 
+  it('Atrasado escolhido à mão continua sendo conta em aberto', () => {
+    expect(isUnpaid('overdue')).toBe(true);
+    expect(isOverdue(conta(1, 'overdue'), '2026-12', day(2026, 12, 2))).toBe(true);
+    expect(isUnpaid('paid')).toBe(false);
+    expect(isUnpaid('auto_debit')).toBe(false);
+  });
+
   it('agendado e previsto contam como não pagos', () => {
     expect(isOverdue(conta(1, 'scheduled'), '2026-12', day(2026, 12, 2))).toBe(true);
     expect(isOverdue(conta(1, 'previsto'), '2026-12', day(2026, 12, 2))).toBe(true);
