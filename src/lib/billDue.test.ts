@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { daysUntilDue, dueDateOf, isOverdue, isUnpaid, overdueLabel } from './billDue';
+import { billDate, daysUntilDue, dueDateOf, isOverdue, isUnpaid, overdueLabel } from './billDue';
 
 // Datas montadas no fuso local (new Date(ano, mês, dia)) para a suíte não
 // depender do fuso da máquina que roda os testes.
@@ -62,5 +62,29 @@ describe('overdueLabel', () => {
   it('fala como gente', () => {
     expect(overdueLabel(-1)).toBe('Venceu ontem');
     expect(overdueLabel(-4)).toBe('Venceu há 4 dias');
+  });
+});
+
+describe('billDate', () => {
+  const rec = (dueDay: number | undefined, paymentStatus: Parameters<typeof isUnpaid>[0], date = '2026-11-28', section: 'boleto' | 'extra' = 'boleto') =>
+    ({ section, dueDay, paymentStatus, date });
+
+  it('conta não paga fica com a data do vencimento do mês', () => {
+    expect(billDate(rec(5, 'pending'), '2026-12')).toBe('2026-12-05');
+    expect(billDate(rec(1, 'previsto'), '2026-12')).toBe('2026-12-01');
+    expect(billDate(rec(10, 'auto_debit'), '2027-01')).toBe('2027-01-10');
+  });
+
+  it('dia 31 num mês curto cai no último dia', () => {
+    expect(billDate(rec(31, 'pending'), '2027-02')).toBe('2027-02-28');
+  });
+
+  it('conta paga mantém a data do pagamento', () => {
+    expect(billDate(rec(5, 'paid', '2026-12-03'), '2026-12')).toBe('2026-12-03');
+  });
+
+  it('não mexe em conta sem dia de vencimento nem fora dos recorrentes', () => {
+    expect(billDate(rec(undefined, 'pending'), '2026-12')).toBe('2026-11-28');
+    expect(billDate(rec(5, 'pending', '2026-11-28', 'extra'), '2026-12')).toBe('2026-11-28');
   });
 });

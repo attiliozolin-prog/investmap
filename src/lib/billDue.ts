@@ -52,3 +52,21 @@ export function overdueLabel(daysUntil: number): string {
   const late = -daysUntil;
   return late === 1 ? 'Venceu ontem' : `Venceu há ${late} dias`;
 }
+
+/** Data no formato YYYY-MM-DD, no fuso local. */
+export function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+type DateFields = Pick<FinanceTransaction, 'section' | 'dueDay' | 'paymentStatus' | 'date'>;
+
+/**
+ * Data a gravar em `date` numa conta recorrente do mês `monthStr`.
+ * Enquanto a conta não foi paga, é o vencimento do mês (dia `dueDay`).
+ * Depois de paga, é o dia do pagamento, então a data recebida é mantida.
+ * Fora dos recorrentes, ou sem dia de vencimento, nada muda.
+ */
+export function billDate(tx: DateFields, monthStr: string): string {
+  if (tx.section !== 'boleto' || tx.dueDay == null || tx.paymentStatus === 'paid') return tx.date;
+  return toIsoDate(dueDateOf(monthStr, tx.dueDay));
+}
