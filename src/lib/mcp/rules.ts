@@ -10,6 +10,9 @@ export const TIME_ZONE = 'America/Sao_Paulo';
 /** Erro cuja mensagem pode (e deve) voltar para quem pediu. */
 export class ToolError extends Error {}
 
+/** O que se quer gravar já está lá. */
+export class AlreadyExists extends ToolError {}
+
 /** Hoje em America/Sao_Paulo, no formato YYYY-MM-DD. */
 export function todayIn(now: Date = new Date(), timeZone: string = TIME_ZONE): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -47,6 +50,13 @@ export function parseValue(value: unknown): number {
   const rounded = Math.round(value * 100) / 100;
   if (rounded <= 0) throw new ToolError('"valor" precisa ser de pelo menos 1 centavo.');
   return rounded;
+}
+
+export function requireText(value: unknown, field: string, max: number): string {
+  if (typeof value !== 'string' || !value.trim()) throw new ToolError(`Informe "${field}".`);
+  const t = value.trim();
+  if (t.length > max) throw new ToolError(`"${field}" tem limite de ${max} caracteres.`);
+  return t;
 }
 
 /** Comparação tolerante a acento, maiúsculas e espaços. */

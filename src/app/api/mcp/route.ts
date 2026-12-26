@@ -10,6 +10,8 @@ import { handleMessage, type RpcResponse } from '@/lib/mcp/protocol';
 import { supabaseRepo } from '@/lib/mcp/supabaseRepo';
 
 export const dynamic = 'force-dynamic';
+// Um extrato grande grava linha por linha.
+export const maxDuration = 60;
 
 const MAX_BATCH = 10;
 

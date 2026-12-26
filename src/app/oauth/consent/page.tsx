@@ -82,9 +82,10 @@ export default function ConsentPage() {
             <h1 className={styles.title}>Conectar {request.clientName} ao InvestMap?</h1>
             <p className={styles.muted}>Conta: {request.email}</p>
             <ul className={styles.list}>
-              <li>Ver os lançamentos e as contas a pagar</li>
-              <li>Lançar despesas e receitas</li>
-              <li>Marcar contas como pagas</li>
+              <li>Ver os lançamentos, as contas a pagar e a carteira</li>
+              <li>Lançar despesas, receitas, compras e vendas</li>
+              <li>Marcar contas como pagas e corrigir lançamentos</li>
+              <li>Apagar o que estiver errado, quando você confirmar</li>
             </ul>
             <p className={styles.muted}>O acesso volta para {request.redirectHost}.</p>
             {request.redirectHost !== EXPECTED_HOST && (
