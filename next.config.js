@@ -32,6 +32,13 @@ const nextConfig = {
   images: {
     domains: [],
   },
+  // Descoberta do login do conector do Claude (ver src/app/api/mcp).
+  async rewrites() {
+    return [
+      { source: '/.well-known/oauth-protected-resource', destination: '/api/mcp/metadata' },
+      { source: '/.well-known/oauth-protected-resource/api/mcp', destination: '/api/mcp/metadata' },
+    ];
+  },
   async headers() {
     return [
       {
